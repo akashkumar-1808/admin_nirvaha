@@ -1,0 +1,127 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /moodLogs/{logId} {
+        allow read, create, delete: if isOwner(userId);
+      }
+
+      match /journals/{journalId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isSignedIn();
+      }
+
+      match /recommendationState/{docId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /recommendationHistory/{historyId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.contentId is string
+          && request.resource.data.contentId.size() > 0
+          && request.resource.data.category in [
+            'breathing',
+            'meditation',
+            'sound',
+            'yoga',
+            'journaling',
+            'wisdom',
+            'event'
+          ]
+          && request.resource.data.status in [
+            'shown',
+            'started',
+            'completed',
+            'saved',
+            'dismissed',
+            'not_relevant'
+          ]
+          && request.resource.data.timestamp is string;
+      }
+    }
+
+    match /events/{eventId} {
+      allow read: if resource.data.publicationStatus in ['published', 'featured'] || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /yoga_poses/{poseId} {
+      allow read: if resource.data.publicationStatus == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin()
+        && (
+          request.method == 'delete'
+          || (
+            request.resource.data.englishName is string
+            && request.resource.data.englishName.size() >= 2
+            && request.resource.data.difficulty in ['beginner', 'intermediate', 'advanced']
+            && request.resource.data.publicationStatus in ['draft', 'published', 'archived']
+            && request.resource.data.durationSeconds is number
+            && request.resource.data.durationSeconds >= 5
+          )
+        );
+    }
+
+    match /yoga_sets/{setId} {
+      allow read: if resource.data.publicationStatus == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin()
+        && (
+          request.method == 'delete'
+          || (
+            request.resource.data.name is string
+            && request.resource.data.name.size() >= 2
+            && request.resource.data.difficulty in ['beginner', 'intermediate', 'advanced']
+            && request.resource.data.publicationStatus in ['draft', 'published', 'archived']
+            && request.resource.data.poses is list
+          )
+        );
+    }
+
+    match /yoga_sessions/{sessionId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.setId is string
+        && request.resource.data.setId.size() > 0
+        && request.resource.data.status in ['in_progress', 'paused', 'completed', 'abandoned'];
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.setId == resource.data.setId
+        && request.resource.data.status in ['in_progress', 'paused', 'completed', 'abandoned'];
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /spacePosts/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid;
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn() && resource.data.authorId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+      }
+    }
+  }
+}

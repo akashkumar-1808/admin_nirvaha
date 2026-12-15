@@ -3,6 +3,7 @@ import type { App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getFirestore, Firestore } from 'firebase-admin/firestore';
+import { getStorage, Storage } from 'firebase-admin/storage';
 
 
 const getFirebaseAdminConfig = () => {
@@ -50,12 +51,18 @@ const getAdminApp = (): App | null => {
   const { projectId, clientEmail, privateKey } = getFirebaseAdminConfig();
 
   try {
+    const storageBucket =
+      process.env.FIREBASE_STORAGE_BUCKET ||
+      process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
+      (projectId ? `${projectId}.firebasestorage.app` : undefined);
+
     return initializeApp({
       credential: cert({
         projectId,
         clientEmail,
         privateKey,
       }),
+      ...(storageBucket ? { storageBucket } : {}),
     });
   } catch (error) {
     console.error('Failed to initialize Firebase Admin SDK:', error);
@@ -70,6 +77,7 @@ export const adminAuth = adminApp ? getAuth(adminApp) : null;
 export const adminMessaging = adminApp ? getMessaging(adminApp) : null;
 export const adminDb: Firestore | null = adminApp ? getFirestore(adminApp) : null;
 export const adminFirestore = adminDb;
+export const adminStorage: Storage | null = adminApp ? getStorage(adminApp) : null;
 export { adminApp };
 export type { Firestore };
 

@@ -58,11 +58,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Ensure verified admins carry { admin: true } custom claim for Firestore & Storage security rules
+    let claimSynced = false;
+    if (decodedToken.admin !== true && typeof adminAuth.setCustomUserClaims === 'function') {
+      try {
+        const userRecord = await adminAuth.getUser(uid);
+        await adminAuth.setCustomUserClaims(uid, {
+          ...(userRecord.customClaims || {}),
+          admin: true,
+        });
+        claimSynced = true;
+      } catch (claimErr) {
+        console.warn('Unable to sync admin custom claim automatically:', claimErr);
+      }
+    }
+
     return NextResponse.json({
       authorized: true,
       email,
       uid,
       role: 'admin',
+      claimSynced,
     });
   } catch (error: any) {
     console.error('Error verifying token:', error);

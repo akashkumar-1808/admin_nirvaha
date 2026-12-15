@@ -78,6 +78,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           if (response.ok && data) {
             if (data.authorized) {
+              if (data.claimSynced) {
+                try {
+                  await currentUser.getIdToken(true);
+                } catch (refreshErr) {
+                  console.warn('Token refresh after admin claim sync failed:', refreshErr);
+                }
+              }
               setIsAdmin(true);
             } else {
               setIsAdmin(false);

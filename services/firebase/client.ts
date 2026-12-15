@@ -1,5 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
+import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -26,4 +27,6 @@ const app = getApps().length === 0 && isFirebaseClientConfigured()
     : null;
 
 export const auth = app ? getAuth(app) : null;
+export const storage = app && firebaseConfig.storageBucket ? getStorage(app) : null;
+export const isStorageConfigured = (): boolean => Boolean(storage && firebaseConfig.storageBucket);
 export { app };

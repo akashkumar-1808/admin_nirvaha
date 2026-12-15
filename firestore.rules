@@ -17,17 +17,30 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 
+      // User mood check-ins
       match /moodLogs/{logId} {
-        allow read, create, delete: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.mood is string
+          && request.resource.data.mood.size() > 0
+          && request.resource.data.mood.size() <= 64
+          && request.resource.data.timestamp is string;
       }
 
+      // User journals
       match /journals/{journalId} {
         allow read, write: if isOwner(userId);
       }
 
+      // User Space notifications (replies created only with validated reply schema)
       match /notifications/{notificationId} {
         allow read, delete: if isOwner(userId);
-        allow create: if isSignedIn();
+        allow create: if isSignedIn()
+          && request.resource.data.type == 'reply'
+          && request.resource.data.postId is string
+          && request.resource.data.postId.size() > 0
+          && request.resource.data.replierName is string
+          && request.resource.data.replierName.size() <= 100;
       }
 
       match /recommendationState/{docId} {
@@ -112,15 +125,44 @@ service cloud.firestore {
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
     }
 
+    // Explicit server-only lock & bookings boundary
+    match /bookings/{bookingId} {
+      allow read, write: if false;
+    }
+
+    match /booking_locks/{lockId} {
+      allow read, write: if false;
+    }
+
+    // Community Space posts & comments (author-enforced edits; other users restricted to like toggles)
     match /spacePosts/{postId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid;
-      allow update: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0;
+      allow update: if isSignedIn() && (
+        (
+          resource.data.authorId == request.auth.uid
+          && request.resource.data.authorId == resource.data.authorId
+        ) || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy', 'likesCount'])
+          && request.resource.data.likesCount is number
+          && request.resource.data.likesCount >= 0
+          && request.resource.data.likedBy is list
+        )
+      );
       allow delete: if isSignedIn() && resource.data.authorId == request.auth.uid;
 
       match /comments/{commentId} {
         allow read: if isSignedIn();
-        allow create: if isSignedIn();
+        allow create: if isSignedIn()
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.content is string
+          && request.resource.data.content.size() > 0
+          && request.resource.data.content.size() <= 2000;
       }
     }
   }

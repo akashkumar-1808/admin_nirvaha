@@ -49,7 +49,13 @@ export async function GET(req: NextRequest) {
       return apiError('Non-admin users cannot query unpublished listings', 403, ApiErrorCode.FORBIDDEN);
     }
 
-    const snapshot = await adminDb.collection('events').get();
+    //Non-admin users query only published/featured listings directly from Firestore
+    const snapshot = isAdmin
+      ? await adminDb.collection('events').get()
+      : await adminDb
+          .collection('events')
+          .where('publicationStatus', 'in', ['published', 'featured'])
+          .get();
     let events: EventListing[] = snapshot.docs.map((doc) => {
       const data = doc.data();
       return {

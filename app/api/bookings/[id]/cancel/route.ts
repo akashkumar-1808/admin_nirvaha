@@ -61,6 +61,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
       const eventRef = db.collection('events').doc(booking.eventId);
       const eventDoc = await transaction.get(eventRef);
+      const lockRef = db.collection('booking_locks').doc(`${booking.eventId}_${booking.userId}`);
       const now = new Date().toISOString();
 
       transaction.update(bookingRef, {
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
         cancelledBy: authResult.isAdmin ? 'admin' : 'user',
         updatedAt: now,
       });
+      transaction.delete(lockRef);
 
       // Atomically restore capacity if event still exists
       if (eventDoc.exists) {

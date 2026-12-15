@@ -37,7 +37,17 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const snapshot = await adminDb.collection('yoga_sets').get();
+    const snapshot = !isAdmin
+      ? await adminDb
+          .collection('yoga_sets')
+          .where('publicationStatus', '==', 'published')
+          .get()
+      : statusParam !== 'all'
+        ? await adminDb
+            .collection('yoga_sets')
+            .where('publicationStatus', '==', statusParam)
+            .get()
+        : await adminDb.collection('yoga_sets').get();
     let sets: YogaPracticeSet[] = snapshot.docs.map((doc) => ({
       ...(doc.data() as YogaPracticeSet),
       id: doc.id,

@@ -1,76 +1,81 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { adminAuth, adminMessaging } from '@/services/firebase/admin';
+import { adminMessaging } from '@/services/firebase/admin';
+import { verifyAdminRequest } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
-    // 1. Verify Admin SDK is initialized on the server
-    if (!adminAuth || !adminMessaging) {
+    if (!adminMessaging) {
       return NextResponse.json(
         { success: false, error: 'Firebase Admin SDK not initialized. Verify server environment variables.' },
         { status: 500 }
       );
     }
 
-    // 2. Extract and verify client authorization token
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const authResult = await verifyAdminRequest(req);
+    if (!authResult.authorized) {
       return NextResponse.json(
-        { success: false, error: 'Missing or invalid Authorization header' },
-        { status: 401 }
+        { success: false, error: authResult.error || 'You are not authorized to send notifications' },
+        { status: authResult.status || 403 }
       );
     }
 
-    const token = authHeader.split('Bearer ')[1];
-    
-    // Verify Firebase ID token
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    const email = decodedToken.email || '';
+    const email = authResult.email || authResult.uid || 'admin';
 
-    if (!email) {
+    // Parse and validate push notification payload
+    const bodyPayload = await req.json();
+    const { title, body, imageUrl, topic, priority, deepLink } = bodyPayload || {};
+
+    if (!title || typeof title !== 'string' || !title.trim() || title.trim().length > 140) {
       return NextResponse.json(
-        { success: false, error: 'No email found in token payload' },
+        { success: false, error: 'Message Title is required (max 140 characters).' },
+        { status: 400 }
+      );
+    }
+    if (!body || typeof body !== 'string' || !body.trim() || body.trim().length > 500) {
+      return NextResponse.json(
+        { success: false, error: 'Message Body is required (max 500 characters).' },
+        { status: 400 }
+      );
+    }
+    if (!topic || typeof topic !== 'string' || !topic.trim() || !/^[a-zA-Z0-9-_.~%]{1,80}$/.test(topic.trim())) {
+      return NextResponse.json(
+        { success: false, error: 'A valid Target Topic destination is required.' },
         { status: 400 }
       );
     }
 
-    // Perform permission whitelist validation
-    let isAuthorized = decodedToken.admin === true;
-    if (!isAuthorized) {
-      const authorizedEmailsStr = process.env.AUTHORIZED_ADMIN_EMAILS || '';
-      const authorizedEmails = authorizedEmailsStr
-        .split(',')
-        .map((e) => e.trim().toLowerCase())
-        .filter((e) => e.length > 0);
-
-      isAuthorized = authorizedEmails.includes(email.toLowerCase());
-    }
-
-    if (!isAuthorized) {
-      console.warn(`🔒 Unauthorized FCM send attempt blocked for email: ${email}`);
+    if (imageUrl && typeof imageUrl === 'string' && imageUrl.trim() && !isSafeHttpUrl(imageUrl.trim())) {
       return NextResponse.json(
-        { success: false, error: 'You are not authorized to send notifications' },
-        { status: 403 }
+        { success: false, error: 'Notification imageUrl must be a valid HTTP(S) URL.' },
+        { status: 400 }
       );
     }
 
-    // 3. Parse and validate push notification payload
-    const bodyPayload = await req.json();
-    const { title, body, imageUrl, topic, priority, deepLink } = bodyPayload;
-
-    if (!title || !title.trim()) {
-      return NextResponse.json({ success: false, error: 'Message Title is required.' }, { status: 400 });
-    }
-    if (!body || !body.trim()) {
-      return NextResponse.json({ success: false, error: 'Message Body is required.' }, { status: 400 });
-    }
-    if (!topic || !topic.trim()) {
-      return NextResponse.json({ success: false, error: 'Target Topic destination is required.' }, { status: 400 });
+    if (
+      deepLink &&
+      typeof deepLink === 'string' &&
+      deepLink.trim() &&
+      !/^(nirvahaapp:\/\/|nirvaha:\/\/|\/)/i.test(deepLink.trim())
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid deepLink format.' },
+        { status: 400 }
+      );
     }
 
-    // 4. Build message payload for Firebase Cloud Messaging
-    console.log(`✉️ Dispatching live push: "${title}" to topic "${topic}" by admin "${email}"`);
+    // Build message payload for Firebase Cloud Messaging
+    console.log(`✉️ Dispatching live push: "${title.trim()}" to topic "${topic.trim()}" by admin "${email}"`);
 
     const message: any = {
       notification: {

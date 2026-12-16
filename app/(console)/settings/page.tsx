@@ -17,6 +17,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { AVAILABLE_TOPICS } from '@/config/topics';
+import { auth } from '@/services/firebase/client';
 
 interface HealthData {
   status: string;
@@ -49,7 +50,10 @@ export default function SettingsPage() {
   const fetchHealth = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/health');
+      const token = auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+      const res = await fetch('/api/health', {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       if (res.ok) {
         const contentType = res.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {

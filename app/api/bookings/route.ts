@@ -34,8 +34,17 @@ export async function GET(req: NextRequest) {
     const eventIdFilter = searchParams.get('eventId');
     const statusFilter = searchParams.get('status');
     const searchFilter = (searchParams.get('search') || '').toLowerCase().trim();
+    const limitParam = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') || '100', 10) || 100));
 
-    const snapshot = await db.collection('bookings').get();
+    const bookingsQuery: FirebaseFirestore.Query = !authResult.isAdmin
+      ? db.collection('bookings').where('userId', '==', authResult.uid!)
+      : eventIdFilter
+        ? db.collection('bookings').where('eventId', '==', eventIdFilter)
+        : statusFilter && statusFilter !== 'all'
+          ? db.collection('bookings').where('status', '==', statusFilter)
+          : db.collection('bookings');
+
+    const snapshot = await bookingsQuery.limit(limitParam).get();
     let bookings: EventBooking[] = snapshot.docs.map((d) => ({
       ...d.data(),
       id: d.id,
@@ -98,17 +107,17 @@ export async function POST(req: NextRequest) {
 
     const { eventId, participantCount = 1, attendeeDetails = [] } = body || {};
 
-    if (!eventId) {
+    if (!eventId || typeof eventId !== 'string') {
       return apiError('eventId is required', 400, 'MISSING_EVENT_ID');
     }
 
-    if (typeof participantCount !== 'number' || participantCount < 1) {
-      return apiError('Participant count must be at least 1', 400, ApiErrorCode.INVALID_PARTICIPANT_COUNT);
+    if (typeof participantCount !== 'number' || !Number.isInteger(participantCount) || participantCount < 1 || participantCount > 50) {
+      return apiError('Participant count must be an integer between 1 and 50', 400, ApiErrorCode.INVALID_PARTICIPANT_COUNT);
     }
 
     // STRICT ANTI-DUPLICATION CHECK: User cannot register twice for the same event
     const userUid = authResult.uid!;
-    const userEmail = (body?.userEmail || authResult.email || '').toLowerCase().trim();
+    const userEmail = (authResult.email || body?.userEmail || '').toLowerCase().trim();
 
     // Check for existing active bookings by userId
     const userBookingsSnap = await db
@@ -165,6 +174,22 @@ export async function POST(req: NextRequest) {
     }
 
     const newBooking = await db.runTransaction(async (transaction) => {
+      const lockRef = db.collection('booking_locks').doc(`${eventId}_${userUid}`);
+      const lockDoc = await transaction.get(lockRef);
+      if (lockDoc.exists && lockDoc.data()?.status === 'active') {
+        const lockData = lockDoc.data();
+        throw new ApiError(
+          409,
+          'You are already registered for this experience. Duplicate registrations are not permitted.',
+          ApiErrorCode.DUPLICATE_BOOKING,
+          {
+            existingBookingId: lockData?.bookingId,
+            bookingReference: lockData?.bookingReference,
+            status: 'confirmed',
+          }
+        );
+      }
+
       const eventRef = db.collection('events').doc(eventId);
       const eventDoc = await transaction.get(eventRef);
 
@@ -237,7 +262,7 @@ export async function POST(req: NextRequest) {
             ? event.location?.meetingUrl || ''
             : event.location?.venueName || event.location?.address || '',
         userId: authResult.uid!,
-        userEmail: body?.userEmail || authResult.email || '',
+        userEmail: userEmail,
         userName: body?.userName || attendeeDetails?.[0]?.fullName || 'Seeker',
         userPhone: body?.userPhone || attendeeDetails?.[0]?.phone || '',
         participantCount,
@@ -247,6 +272,14 @@ export async function POST(req: NextRequest) {
         updatedAt: now,
       };
 
+      transaction.set(lockRef, {
+        eventId: event.id,
+        userId: userUid,
+        bookingId: bookingRef.id,
+        bookingReference,
+        status: 'active',
+        updatedAt: now,
+      });
       transaction.set(bookingRef, bookingRecord);
       transaction.update(eventRef, {
         attendeeCount: (event.attendeeCount || 0) + participantCount,

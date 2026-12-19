@@ -79,6 +79,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /sound_healing_playlists/{playlistId} {
+      allow read: if resource.data.publicationStatus == 'published' || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /sound_healing_tracks/{trackId} {
+      allow read: if resource.data.publicationStatus == 'published' || isAdmin();
+      allow write: if isAdmin();
+    }
+
     match /yoga_poses/{poseId} {
       allow read: if resource.data.publicationStatus == 'published' || isAdmin();
       allow create, update, delete: if isAdmin()

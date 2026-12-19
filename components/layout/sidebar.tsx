@@ -21,6 +21,7 @@ import {
   LogOut,
   UserCheck,
   Flower2,
+  Award,
 } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
@@ -36,6 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { name: 'Events', href: '/events', icon: Calendar },
   { name: 'Bookings', href: '/bookings', icon: Ticket },
   { name: 'Yoga Studio', href: '/yoga', icon: Flower2 },
+  { name: 'Engagement', href: '/engagement', icon: Award },
   { name: 'Notifications', href: '/notifications', icon: BellRing },
   { name: 'Analytics', href: '/analytics', icon: BarChart3, comingSoon: true },
   { name: 'Companions', href: '/companions', icon: Users, comingSoon: true },
